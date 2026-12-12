@@ -1,0 +1,117 @@
+name: FinLogix DevSecOps CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+  STACK_NAME: ${{ vars.CFN_STACK_NAME || 'finlogix-devsecops' }}
+
+jobs:
+  gitleaks:
+    name: Security Gate 1 - Gitleaks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Scan repository secrets
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  checkov:
+    name: Security Gate 2 - Checkov IaC
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate CloudFormation security
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: infra
+          framework: cloudformation
+          soft_fail: false
+
+  build-scan-publish:
+    name: Security Gate 3 - Trivy and publish
+    needs: [gitleaks, checkov]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set image names
+        run: |
+          echo "REGISTRY=ghcr.io" >> "$GITHUB_ENV"
+          echo "OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
+          echo "REPO=$(echo '${{ github.event.repository.name }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
+          echo "FRONTEND_IMAGE=ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')-frontend" >> "$GITHUB_ENV"
+          echo "BACKEND_IMAGE=ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')-backend" >> "$GITHUB_ENV"
+      - name: Build frontend
+        run: docker build -t ${FRONTEND_IMAGE}:${GITHUB_SHA} -t ${FRONTEND_IMAGE}:latest ./frontend
+      - name: Build backend
+        run: docker build -t ${BACKEND_IMAGE}:${GITHUB_SHA} -t ${BACKEND_IMAGE}:latest ./backend
+      - name: Scan frontend image
+        uses: aquasecurity/trivy-action@0.30.0
+        with:
+          image-ref: ${{ env.FRONTEND_IMAGE }}:latest
+          format: table
+          exit-code: '1'
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL
+      - name: Scan backend image
+        uses: aquasecurity/trivy-action@0.30.0
+        with:
+          image-ref: ${{ env.BACKEND_IMAGE }}:latest
+          format: table
+          exit-code: '1'
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL
+      - name: Login to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Push images
+        run: |
+          docker push ${FRONTEND_IMAGE}:${GITHUB_SHA}
+          docker push ${FRONTEND_IMAGE}:latest
+          docker push ${BACKEND_IMAGE}:${GITHUB_SHA}
+          docker push ${BACKEND_IMAGE}:latest
+
+  deploy:
+    name: Deploy CloudFormation
+    needs: [build-scan-publish]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure AWS credentials using GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Validate CloudFormation template
+        run: aws cloudformation validate-template --template-body file://infra/template.yaml
+      - name: Deploy stack
+        run: |
+          OWNER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')
+          REPO=$(echo '${{ github.event.repository.name }}' | tr '[:upper:]' '[:lower:]')
+          aws cloudformation deploy \
+            --template-file infra/template.yaml \
+            --stack-name "$STACK_NAME" \
+            --capabilities CAPABILITY_IAM \
+            --parameter-overrides \
+              ProjectName=finlogix \
+              FrontendImage=ghcr.io/${OWNER}/${REPO}-frontend:latest \
+              BackendImage=ghcr.io/${OWNER}/${REPO}-backend:latest \
+            --no-fail-on-empty-changeset
+      - name: Show stack outputs
+        run: aws cloudformation describe-stacks --stack-name "$STACK_NAME" --query 'Stacks[0].Outputs'

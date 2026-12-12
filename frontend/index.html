@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LogixPortal | FinLogix Austral</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main class="container">
+    <header><div class="mark">FL</div><div><h1>LogixPortal</h1><p>FinLogix Austral SpA · Portal de operaciones</p></div></header>
+    <section class="panel">
+      <h2>Acceso a liquidaciones</h2>
+      <p>Inicie sesión para consultar información de demostración protegida por token.</p>
+      <form id="login-form">
+        <label>Usuario<input id="username" autocomplete="username" required></label>
+        <label>Contraseña<input id="password" type="password" autocomplete="current-password" required></label>
+        <button type="submit">Iniciar sesión</button>
+      </form>
+      <p id="status" role="status"></p>
+    </section>
+    <section class="panel">
+      <div class="heading"><h2>Liquidaciones</h2><button id="load" class="secondary" disabled>Consultar</button></div>
+      <pre id="results">Autentíquese para consultar las liquidaciones de demostración.</pre>
+    </section>
+    <footer>Entorno académico · No utilizar para transacciones reales.</footer>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>
