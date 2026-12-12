@@ -96,6 +96,7 @@ Resources:
           FromPort: 80
           ToPort: 80
           CidrIp: 0.0.0.0/0
+
   AppSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
@@ -250,7 +251,7 @@ Resources:
             JWT_SECRET="$(get_secret "$JWT_PARAM")"
             docker pull '${FrontendImage}'
             docker pull '${BackendImage}'
-            docker run -d --restart unless-stopped --name logixportal -p 80:80 '${FrontendImage}'
+            docker run -d --restart unless-stopped --name logixportal -p 8080:8080 '${FrontendImage}'
             docker run -d --restart unless-stopped --name logixpay-api -p 8000:8000 \
               -e ADMIN_USERNAME="$ADMIN_USERNAME" \
               -e ADMIN_PASSWORD="$ADMIN_PASSWORD" \
