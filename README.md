@@ -6,7 +6,7 @@ Proyecto académico TI3062 (INACAP). Implementación de referencia con AWS Cloud
 - VPC `10.20.0.0/16`, dos subredes públicas en dos AZ.
 - ALB público; EC2 en Auto Scaling Group con capacidad fija de 2 instancias.
 - Cada EC2 ejecuta dos contenedores: frontend Nginx y backend FastAPI.
-- Security Group de aplicación permite 80/8000 únicamente desde el SG del ALB.
+- Security Group de aplicación permite 8080/8000 únicamente desde el SG del ALB.
 - Secretos obtenidos desde SSM Parameter Store SecureString.
 - Bucket S3 privado, cifrado y versionado.
 - CloudTrail con entrega de eventos al bucket.
@@ -72,7 +72,7 @@ Frontend:
 ```bash
 cd frontend
 docker build -t logixportal .
-docker run --rm -p 8080:80 logixportal
+docker run --rm -p 8080:8080 logixportal
 ```
 
 ## Limitaciones conocidas del laboratorio
